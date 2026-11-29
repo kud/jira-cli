@@ -46,12 +46,12 @@
   },
   "devDependencies": {
     "@kud/cli-testing": "0.1.0",
-    "@types/node": "26.6.10",
-    "@types/react": "19.3.2",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "ink-testing-library": "4.0.0",
     "tsup": "9.0.0",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   }
 }
