@@ -12,6 +12,23 @@ All notable changes to this project are documented here.
 
 ---
 
+## 0.16.0 — 2026-11-30
+
+### Highlights
+
+- **Send large request bodies to `jira api` from a file or stdin.** The new `--input <file>` option (use `-` for stdin) covers bodies too big for `-d`, validates the JSON before sending, and cannot be combined with `--data`. ([06d1cdd](https://github.com/kud/jira-cli/commit/06d1cdd470d517e2779b25479f603667d47b0732))
+- **The interactive TUI now runs React in production mode**, which makes it start and redraw faster. ([85f2a44](https://github.com/kud/jira-cli/commit/85f2a4411eafdd043511e21cd16a240b3b414569))
+- **The TUI moves to Ink 8, so Node 22 or later is now required.** Tab counts and epic groups also look slightly different. ([cf4359a](https://github.com/kud/jira-cli/commit/cf4359acab84354105e4d4b53cb8c5eee00b1124))
+
+<details>
+<summary>Internal (5 commits)</summary>
+
+- Enabled weekly grouped Dependabot updates and merged the first rounds: commander 15, TypeScript 7, tsup 9, vitest 5, the checkout and setup-node actions, and assorted type and tooling packages.
+
+</details>
+
+---
+
 ## 0.15.0 — 2026-11-23
 
 ### Highlights
