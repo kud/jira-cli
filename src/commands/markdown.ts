@@ -2,6 +2,7 @@ import {
   markdownToAdf,
   mentionNames,
   type JiraClient,
+  type JiraComment,
   type JiraUser,
   type MentionTarget,
 } from "@kud/jira"
@@ -19,6 +20,26 @@ A bare @word, an email or a @scope/package stays text, as does a mention in
 \`code\`. A name that matches nobody, or more than one active person, is an
 error listing the candidates; retry with their @[accountId].
 `
+
+/** Shown under `comment add`, after the Markdown help. */
+export const REPLY_HELP = `
+--reply-to <commentId> posts the comment as a threaded reply. Atlassian does
+not document this (it sends "parentId", absent from the REST v3 Comment
+schema); it was observed working on a live Jira Cloud site, so treat it as
+behaviour that may change. A rejected reply shows Jira's own error.
+`
+
+/**
+ * \`↳ reply to <id>\` under a comment's header, when Jira returned a parent.
+ * The field is undocumented, so most comments will carry none and get no line.
+ */
+export const replyLine = (
+  comment: JiraComment,
+  dim: (s: string) => string,
+): string[] =>
+  comment.parentId !== undefined && comment.parentId !== null
+    ? [dim(`↳ reply to ${comment.parentId}`)]
+    : []
 
 type MarkdownContext = {
   client: Pick<JiraClient, "searchUsers">

@@ -79,7 +79,22 @@ $ jira issue comment add ACME-1234 'cc @[5b10ac8d82e05b22cc7d4ef5]'
 - `@[accountId]` is used as is, with no lookup.
 - Only the bracketed form counts. A bare `@word`, an email like `ada@acme.example` or a package like `@kud/jira` stays text, and so does anything in a code span or a fence. Brackets also make names with spaces unambiguous, with no quoting.
 
-`jira issue comment list` prints mentions back as `@[accountId]`, so a comment can be copied, edited and sent again as the same people.
+`jira issue view` and `jira issue comment list` show mentions as the `@Display Name` Jira stored, for reading; `--json` keeps the raw document with each account id.
+
+### Replying to a comment
+
+```sh
+$ jira issue comment list ACME-1234          # find the comment id
+$ jira issue comment add ACME-1234 --reply-to 3117635 'Done, @[Ada Lovelace]'
+```
+
+`--reply-to` takes the numeric id of a comment on the same issue and posts a threaded reply, mentions included. A non-numeric id is refused before anything is sent; a reply Jira rejects (for example, a parent that is not on that issue) fails with Jira's own message.
+
+> Atlassian does not document this. It sends `"parentId"` with the comment, a field absent from the Jira Cloud REST v3 `Comment` schema; it was checked on a live Jira Cloud site, where the reply nested under its parent. Treat it as behaviour that may change, not a stable contract.
+
+`comment list` and `issue view --comments` add a `↳ reply to <id>` line under a reply when Jira returns its parent. The returned comment is not documented to carry one either, so expect the line to be missing even on replies; the CLI shows only what Jira sends.
+
+The TUI has no reply action yet: its comment box posts to the issue, and its comment view has no per-comment selection to reply from.
 
 Exit codes: `0` success, `1` Jira rejected the request or bad usage, `2` environment not set up, `3` `--json` result may be truncated, `4` not authenticated.
 
