@@ -557,6 +557,93 @@ describe("markdown tables reach Jira as ADF tables", () => {
   })
 })
 
+describe("mentions reach Jira as mention nodes", () => {
+  const ada = {
+    displayName: "Ada Lovelace",
+    accountId: "557058:f58131cb-b67d-43c7-b30d-6b58d40bd077",
+    active: true,
+  }
+  const mentionOf = (doc: unknown) =>
+    JSON.stringify(doc).includes(
+      `{"type":"mention","attrs":{"id":"${ada.accountId}","text":"@Ada Lovelace"}}`,
+    )
+
+  it("on issue comment add", async () => {
+    client.addComment = vi.fn()
+    client.searchUsers.mockResolvedValue([ada])
+    await parse([
+      "issue",
+      "comment",
+      "add",
+      "ABC-5",
+      "Over to you, @[Ada Lovelace]",
+    ])
+
+    const [, body] = client.addComment.mock.calls[0] as [string, unknown]
+    expect(mentionOf(body)).toBe(true)
+  })
+
+  it("on issue comment edit", async () => {
+    client.updateComment = vi.fn()
+    client.searchUsers.mockResolvedValue([ada])
+    await parse([
+      "issue",
+      "comment",
+      "edit",
+      "ABC-5",
+      "10010",
+      "cc @[Ada Lovelace]",
+    ])
+
+    const [, , body] = client.updateComment.mock.calls[0] as [
+      string,
+      string,
+      unknown,
+    ]
+    expect(mentionOf(body)).toBe(true)
+  })
+
+  it("on issue create --body and issue edit --body", async () => {
+    client.searchUsers.mockResolvedValue([ada])
+    await parse([
+      "issue",
+      "create",
+      "-p",
+      "ABC",
+      "-t",
+      "Task",
+      "-s",
+      "T",
+      "--body",
+      "@[Ada Lovelace]",
+    ])
+    await parse(["issue", "edit", "ABC-5", "--body", "@[Ada Lovelace]"])
+
+    const [created] = client.createIssue.mock.calls[0] as [
+      { description: unknown },
+    ]
+    const [, edited] = client.updateIssue.mock.calls[0] as [
+      string,
+      { description: unknown },
+    ]
+    expect(mentionOf(created.description)).toBe(true)
+    expect(mentionOf(edited.description)).toBe(true)
+  })
+
+  it("sends nothing when a name is ambiguous", async () => {
+    client.addComment = vi.fn()
+    client.searchUsers.mockResolvedValue([
+      ada,
+      { ...ada, accountId: "5b10ac8d82e05b22cc7d4ef5" },
+    ])
+
+    await expect(
+      parse(["issue", "comment", "add", "ABC-5", "cc @[Ada Lovelace]"]),
+    ).rejects.toMatchObject({ name: "ExitError" })
+    expect(client.addComment).not.toHaveBeenCalled()
+  })
+})
+
 describe("issue edit --parent and --assignee", () => {
   it("sets the parent as { key }", async () => {
     await parse(["issue", "edit", "ABC-5", "--parent", "ABC-2"])

@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@kud/ink-ui": "0.47.0",
-    "@kud/jira": "0.7.2",
+    "@kud/jira": "0.7.3",
     "@kud/jira-ink": "0.17.1",
     "commander": "15.1.0",
     "ink": "8.0.0",
