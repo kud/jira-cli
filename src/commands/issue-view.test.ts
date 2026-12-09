@@ -100,6 +100,47 @@ describe("issue view --json", () => {
   })
 })
 
+describe("issue view mentions and replies", () => {
+  const mention = {
+    type: "mention",
+    attrs: { id: "5b10ac8d82e05b22cc7d4ef5", text: "@Ada Lovelace" },
+  }
+  const doc = (lead: string) => ({
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: lead }, mention] },
+    ],
+  })
+
+  it("shows mentions by display name and the parent of a reply", async () => {
+    client.getIssue.mockResolvedValue(
+      issue({
+        summary: "A sample issue",
+        description: doc("owner: "),
+        comment: {
+          comments: [
+            {
+              id: "3117700",
+              author: { displayName: "Grace Hopper" },
+              created: "2026-12-09T10:00:00.000+0000",
+              parentId: 3117635,
+              body: doc("thanks "),
+            },
+          ],
+        },
+      }),
+    )
+
+    await parse(["issue", "view", "ABC-1", "--comments"])
+
+    const out = stdoutWrite.mock.calls.map((c) => String(c[0])).join("")
+    expect(out).toContain("owner: @Ada Lovelace")
+    expect(out).toContain("thanks @Ada Lovelace")
+    expect(out).toContain("↳ reply to 3117635")
+    expect(out).not.toContain("@[5b10ac8d82e05b22cc7d4ef5]")
+  })
+})
+
 describe("issue view text", () => {
   const withLinksAndSubtasks = issue({
     summary: "A sample issue",
@@ -134,7 +175,9 @@ describe("issue view text", () => {
 
     const out = String(stdoutWrite.mock.calls[0]?.[0])
     expect(out).toContain("─── links ───")
-    expect(out).toContain("outward relates to   ABC-2  To Do        A related issue")
+    expect(out).toContain(
+      "outward relates to   ABC-2  To Do        A related issue",
+    )
     expect(out).toContain("─── subtasks ───")
     expect(out).toContain("ABC-3  To Do        A subtask")
   })
@@ -214,7 +257,14 @@ describe("issue view --fields", () => {
   it("keeps only the requested keys in the JSON output", async () => {
     client.getIssue.mockResolvedValue(rich)
 
-    await parse(["issue", "view", "ABC-1", "--json", "--fields", "status,parent"])
+    await parse([
+      "issue",
+      "view",
+      "ABC-1",
+      "--json",
+      "--fields",
+      "status,parent",
+    ])
 
     const parsed = JSON.parse(String(stdoutWrite.mock.calls[0]?.[0]))
     expect(Object.keys(parsed.fields)).toEqual(["status", "parent"])

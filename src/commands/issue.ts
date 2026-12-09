@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process"
 import type { Command } from "commander"
-import { adfToMarkdown, flattenIssueLinks, locateAttachments, type JiraIssue } from "@kud/jira"
+import {
+  adfToMarkdown,
+  flattenIssueLinks,
+  locateAttachments,
+  type JiraIssue,
+} from "@kud/jira"
 import { table, truncate, type Column } from "../output/format.js"
+import { replyLine } from "./markdown.js"
 import {
   context,
   exitError,
@@ -113,7 +119,8 @@ export const registerIssueCommands = (program: Command): void => {
                 ),
               )
             : { ...found.fields }
-          if (show("issuelinks")) chosen["issuelinks"] = flattenIssueLinks(found)
+          if (show("issuelinks"))
+            chosen["issuelinks"] = flattenIssueLinks(found)
           if (show("subtasks"))
             chosen["subtasks"] = found.fields.subtasks?.map((s) => ({
               key: s.key,
@@ -199,17 +206,26 @@ export const registerIssueCommands = (program: Command): void => {
           )
         }
 
-        const description = adfToMarkdown(f.description, filenameOf)
+        // Read by a person: mentions show the stored @Display Name, not the
+        // @[accountId] round-trip form.
+        const description = adfToMarkdown(f.description, filenameOf, {
+          mentions: "text",
+        })
         if (show("description") && description)
           lines.push("", dim("─── description ───"), "", description)
 
-        if (options.comments && show("comment") && f.comment?.comments?.length) {
+        if (
+          options.comments &&
+          show("comment") &&
+          f.comment?.comments?.length
+        ) {
           lines.push("", dim("─── comments ───"))
           for (const c of f.comment.comments) {
             lines.push(
               "",
               `${bold(c.author?.displayName ?? "unknown")} ${dim(c.created?.slice(0, 10) ?? "")}`,
-              adfToMarkdown(c.body, filenameOf),
+              ...replyLine(c, dim),
+              adfToMarkdown(c.body, filenameOf, { mentions: "text" }),
             )
           }
         }
@@ -238,7 +254,10 @@ export const registerIssueCommands = (program: Command): void => {
           process.stdout.write(
             `${table(transitions, [
               { header: "ID", value: (t) => t.id },
-              { header: "NAME → TO", value: (t) => `${t.name} → ${t.to?.name ?? "—"}` },
+              {
+                header: "NAME → TO",
+                value: (t) => `${t.name} → ${t.to?.name ?? "—"}`,
+              },
             ])}\n`,
           )
           process.stderr.write(TRANSITION_HINT + "\n")
