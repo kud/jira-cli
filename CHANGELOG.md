@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ---
 
+## 0.16.1 — 2026-12-09
+
+### Fixes
+
+- **Markdown tables now arrive in Jira as real tables, not literal pipes.** The header row, bold, code and links inside cells are kept, and it applies to issue bodies, comments, worklogs and the TUI comment box. ([bc99cb5](https://github.com/kud/jira-cli/commit/bc99cb5153549ab672b0914f587b1f12bc99821a))
+
+---
+
 ## 0.15.0 — 2026-11-23
 
 ### Highlights
