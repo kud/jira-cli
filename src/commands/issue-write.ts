@@ -5,7 +5,6 @@ import {
   errorMessagesOf,
   flattenIssueLinks,
   isJiraApiError,
-  markdownToAdf,
   type JiraClient,
   type JiraComment,
   type JiraIssueLinkType,
@@ -15,10 +14,7 @@ import {
 import { table, truncate } from "../output/format.js"
 import { confirmDestructive } from "./confirm.js"
 import { context, exitError, printJson } from "./context.js"
-
-/** Markdown to ADF, with bare issue keys linked to the configured site. */
-const toAdf = (markdown: string) =>
-  markdownToAdf(markdown, { baseUrl: context().config.baseUrl })
+import { MARKDOWN_HELP, toAdf } from "./markdown.js"
 
 /**
  * Exactly one anchor: Jira's rank endpoint moves issues relative to a single
@@ -252,6 +248,7 @@ export const registerIssueWriteCommands = (issue: Command): void => {
       "transition the new issue to this status after creation",
     )
     .option("--json", "emit JSON")
+    .addHelpText("after", MARKDOWN_HELP)
     .action(
       async (options: {
         project: string
@@ -272,7 +269,7 @@ export const registerIssueWriteCommands = (issue: Command): void => {
           issuetype: { name: options.type },
           summary: options.summary,
         }
-        if (options.body) fields["description"] = toAdf(readBody(options.body))
+        if (options.body) fields["description"] = await toAdf(readBody(options.body))
         if (options.label) fields["labels"] = options.label
         if (options.priority) fields["priority"] = { name: options.priority }
         if (options.parent) fields["parent"] = { key: options.parent }
@@ -367,6 +364,7 @@ export const registerIssueWriteCommands = (issue: Command): void => {
     .option("--priority <name>", "priority name")
     .option("--parent <key>", "parent issue key; 'none' clears it")
     .option("-a, --assignee <who>", "assignee; 'me' or 'none' both work")
+    .addHelpText("after", MARKDOWN_HELP)
     .action(
       async (
         key: string,
@@ -400,7 +398,7 @@ export const registerIssueWriteCommands = (issue: Command): void => {
 
         const fields: Record<string, unknown> = {}
         if (options.summary) fields["summary"] = options.summary
-        if (options.body) fields["description"] = toAdf(readBody(options.body))
+        if (options.body) fields["description"] = await toAdf(readBody(options.body))
         if (options.label) fields["labels"] = options.label
         if (options.priority) fields["priority"] = { name: options.priority }
         if (options.parent !== undefined)
@@ -428,10 +426,10 @@ export const registerIssueWriteCommands = (issue: Command): void => {
               .content
           }
           const prependContent = options.prependDescription
-            ? toAdf(readBody(options.prependDescription)).content
+            ? (await toAdf(readBody(options.prependDescription))).content
             : []
           const appendContent = options.appendDescription
-            ? toAdf(readBody(options.appendDescription)).content
+            ? (await toAdf(readBody(options.appendDescription))).content
             : []
           fields["description"] = {
             type: "doc",
@@ -544,19 +542,21 @@ export const registerIssueWriteCommands = (issue: Command): void => {
   comment
     .command("add <key> <body>")
     .description("comment on an issue; '-' reads stdin")
+    .addHelpText("after", MARKDOWN_HELP)
     .action(async (key: string, body: string) => {
-      await context().client.addComment(key, toAdf(readBody(body)))
+      await context().client.addComment(key, await toAdf(readBody(body)))
       process.stderr.write(`commented on ${key}\n`)
     })
 
   comment
     .command("edit <key> <commentId> <text>")
     .description("edit a comment; '-' reads stdin")
+    .addHelpText("after", MARKDOWN_HELP)
     .action(async (key: string, commentId: string, text: string) => {
       await context().client.updateComment(
         key,
         commentId,
-        toAdf(readBody(text)),
+        await toAdf(readBody(text)),
       )
       process.stderr.write(`comment ${commentId} on ${key} updated\n`)
     })
@@ -635,11 +635,12 @@ export const registerIssueWriteCommands = (issue: Command): void => {
     .command("add <key> <timeSpent>")
     .description("log work, e.g. '2h 30m'")
     .option("-b, --body <text>", "what you did")
+    .addHelpText("after", MARKDOWN_HELP)
     .action(
       async (key: string, timeSpent: string, options: { body?: string }) => {
         await context().client.addWorklog(key, {
           timeSpent,
-          ...(options.body ? { comment: toAdf(options.body) } : {}),
+          ...(options.body ? { comment: await toAdf(options.body) } : {}),
         })
         process.stderr.write(`logged ${timeSpent} on ${key}\n`)
       },
@@ -654,6 +655,7 @@ export const registerIssueWriteCommands = (issue: Command): void => {
       "--started <datetime>",
       "start time, e.g. 2026-10-27T09:00:00.000+0000",
     )
+    .addHelpText("after", MARKDOWN_HELP)
     .action(
       async (
         key: string,
@@ -665,7 +667,7 @@ export const registerIssueWriteCommands = (issue: Command): void => {
 
         await context().client.updateWorklog(key, worklogId, {
           ...(options.time ? { timeSpent: options.time } : {}),
-          ...(options.body ? { comment: toAdf(readBody(options.body)) } : {}),
+          ...(options.body ? { comment: await toAdf(readBody(options.body)) } : {}),
           ...(options.started ? { started: options.started } : {}),
         })
         process.stderr.write(`worklog ${worklogId} on ${key} updated\n`)
