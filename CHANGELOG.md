@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 
 ---
 
+## 0.17.0 — 2026-12-09
+
+### Highlights
+
+- **Reply to a comment in its thread with `jira issue comment add ACME-123 --reply-to <commentId>`.** Mentions work in replies, and a non-numeric id is rejected before anything is sent. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+- **Threaded replies rely on an undocumented Jira field (`parentId`)** that works on the site we tried but is not a stable contract. If Jira rejects a reply, you see its own error. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+- **`comment list` and `issue view --comments` show `↳ reply to <id>`** when Jira reports a parent; the field is undocumented, so it may be missing. The TUI has no reply action yet. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+
+### Fixes
+
+- **`issue view` and `comment list` print mentions as `@Ada Lovelace` again, not `@[accountId]`.** `--json` output is unchanged. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+
+---
+
 ## 0.16.2 — 2026-12-09
 
 ### Highlights
