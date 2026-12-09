@@ -496,6 +496,67 @@ describe("issue assign by name", () => {
   })
 })
 
+describe("markdown tables reach Jira as ADF tables", () => {
+  const table = [
+    "| Ticket | State |",
+    "|---|:---:|",
+    "| ABC-1 | **done** |",
+    "| ABC-2 | `open` |",
+    "| ABC-3 | blocked |",
+  ].join("\n")
+  type Doc = { content: { type: string; content?: unknown[] }[] }
+  const firstTable = (doc: Doc) => doc.content.find((n) => n.type === "table")
+
+  it("on issue create --body", async () => {
+    await parse([
+      "issue",
+      "create",
+      "-p",
+      "ABC",
+      "-t",
+      "Task",
+      "-s",
+      "T",
+      "--body",
+      table,
+    ])
+
+    const [fields] = client.createIssue.mock.calls[0] as [{ description: Doc }]
+    expect(firstTable(fields.description)?.content).toHaveLength(4)
+  })
+
+  it("on issue edit --body", async () => {
+    await parse(["issue", "edit", "ABC-5", "--body", table])
+
+    const [, fields] = client.updateIssue.mock.calls[0] as [
+      string,
+      { description: Doc },
+    ]
+    expect(firstTable(fields.description)?.content).toHaveLength(4)
+  })
+
+  it("on issue comment add", async () => {
+    client.addComment = vi.fn()
+    await parse(["issue", "comment", "add", "ABC-5", table])
+
+    const [, body] = client.addComment.mock.calls[0] as [string, Doc]
+    expect(firstTable(body)?.content).toHaveLength(4)
+  })
+
+  it("on issue comment edit", async () => {
+    client.updateComment = vi.fn()
+    await parse(["issue", "comment", "edit", "ABC-5", "10010", table])
+
+    const [, , body] = client.updateComment.mock.calls[0] as [
+      string,
+      string,
+      Doc,
+    ]
+    expect(firstTable(body)?.content).toHaveLength(4)
+    expect(JSON.stringify(body)).not.toContain("|")
+  })
+})
+
 describe("issue edit --parent and --assignee", () => {
   it("sets the parent as { key }", async () => {
     await parse(["issue", "edit", "ABC-5", "--parent", "ABC-2"])
