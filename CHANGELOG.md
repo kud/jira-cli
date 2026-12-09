@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ---
 
+## 0.16.2 — 2026-12-09
+
+### Highlights
+
+- **Write `@[Ada Lovelace]` or `@[ada@example.com]` in any Markdown text and Jira notifies that person.** It works in issue bodies, descriptions, comments, worklog notes and the TUI comment box. ([2e8ac17](https://github.com/kud/jira-cli/commit/2e8ac176945d65f1115385c0c8df79fbec219c81))
+- **An ambiguous or unknown mention stops the command before anything is sent**, listing the candidates with their `@[accountId]`. Bare `@word`, emails, `@scope/package` names and code stay plain text. ([2e8ac17](https://github.com/kud/jira-cli/commit/2e8ac176945d65f1115385c0c8df79fbec219c81))
+- **`comment list` and `issue view` now print mentions as `@[accountId]`**, so a comment you copy back into a new write keeps its mentions. `--help` and a new README "Writing Markdown" section cover the syntax. ([2e8ac17](https://github.com/kud/jira-cli/commit/2e8ac176945d65f1115385c0c8df79fbec219c81))
+
+---
+
 ## 0.16.1 — 2026-12-09
 
 ### Fixes
