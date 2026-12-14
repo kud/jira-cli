@@ -496,6 +496,301 @@ describe("issue assign by name", () => {
   })
 })
 
+describe("markdown tables reach Jira as ADF tables", () => {
+  const table = [
+    "| Ticket | State |",
+    "|---|:---:|",
+    "| ABC-1 | **done** |",
+    "| ABC-2 | `open` |",
+    "| ABC-3 | blocked |",
+  ].join("\n")
+  type Doc = { content: { type: string; content?: unknown[] }[] }
+  const firstTable = (doc: Doc) => doc.content.find((n) => n.type === "table")
+
+  it("on issue create --body", async () => {
+    await parse([
+      "issue",
+      "create",
+      "-p",
+      "ABC",
+      "-t",
+      "Task",
+      "-s",
+      "T",
+      "--body",
+      table,
+    ])
+
+    const [fields] = client.createIssue.mock.calls[0] as [{ description: Doc }]
+    expect(firstTable(fields.description)?.content).toHaveLength(4)
+  })
+
+  it("on issue edit --body", async () => {
+    await parse(["issue", "edit", "ABC-5", "--body", table])
+
+    const [, fields] = client.updateIssue.mock.calls[0] as [
+      string,
+      { description: Doc },
+    ]
+    expect(firstTable(fields.description)?.content).toHaveLength(4)
+  })
+
+  it("on issue comment add", async () => {
+    client.addComment = vi.fn()
+    await parse(["issue", "comment", "add", "ABC-5", table])
+
+    const [, body] = client.addComment.mock.calls[0] as [string, Doc]
+    expect(firstTable(body)?.content).toHaveLength(4)
+  })
+
+  it("on issue comment edit", async () => {
+    client.updateComment = vi.fn()
+    await parse(["issue", "comment", "edit", "ABC-5", "10010", table])
+
+    const [, , body] = client.updateComment.mock.calls[0] as [
+      string,
+      string,
+      Doc,
+    ]
+    expect(firstTable(body)?.content).toHaveLength(4)
+    expect(JSON.stringify(body)).not.toContain("|")
+  })
+})
+
+describe("mentions reach Jira as mention nodes", () => {
+  const ada = {
+    displayName: "Ada Lovelace",
+    accountId: "557058:f58131cb-b67d-43c7-b30d-6b58d40bd077",
+    active: true,
+  }
+  const mentionOf = (doc: unknown) =>
+    JSON.stringify(doc).includes(
+      `{"type":"mention","attrs":{"id":"${ada.accountId}","text":"@Ada Lovelace"}}`,
+    )
+
+  it("on issue comment add", async () => {
+    client.addComment = vi.fn()
+    client.searchUsers.mockResolvedValue([ada])
+    await parse([
+      "issue",
+      "comment",
+      "add",
+      "ABC-5",
+      "Over to you, @[Ada Lovelace]",
+    ])
+
+    const [, body] = client.addComment.mock.calls[0] as [string, unknown]
+    expect(mentionOf(body)).toBe(true)
+  })
+
+  it("on issue comment edit", async () => {
+    client.updateComment = vi.fn()
+    client.searchUsers.mockResolvedValue([ada])
+    await parse([
+      "issue",
+      "comment",
+      "edit",
+      "ABC-5",
+      "10010",
+      "cc @[Ada Lovelace]",
+    ])
+
+    const [, , body] = client.updateComment.mock.calls[0] as [
+      string,
+      string,
+      unknown,
+    ]
+    expect(mentionOf(body)).toBe(true)
+  })
+
+  it("on issue create --body and issue edit --body", async () => {
+    client.searchUsers.mockResolvedValue([ada])
+    await parse([
+      "issue",
+      "create",
+      "-p",
+      "ABC",
+      "-t",
+      "Task",
+      "-s",
+      "T",
+      "--body",
+      "@[Ada Lovelace]",
+    ])
+    await parse(["issue", "edit", "ABC-5", "--body", "@[Ada Lovelace]"])
+
+    const [created] = client.createIssue.mock.calls[0] as [
+      { description: unknown },
+    ]
+    const [, edited] = client.updateIssue.mock.calls[0] as [
+      string,
+      { description: unknown },
+    ]
+    expect(mentionOf(created.description)).toBe(true)
+    expect(mentionOf(edited.description)).toBe(true)
+  })
+
+  it("sends nothing when a name is ambiguous", async () => {
+    client.addComment = vi.fn()
+    client.searchUsers.mockResolvedValue([
+      ada,
+      { ...ada, accountId: "5b10ac8d82e05b22cc7d4ef5" },
+    ])
+
+    await expect(
+      parse(["issue", "comment", "add", "ABC-5", "cc @[Ada Lovelace]"]),
+    ).rejects.toMatchObject({ name: "ExitError" })
+    expect(client.addComment).not.toHaveBeenCalled()
+  })
+})
+
+describe("issue comment add --reply-to", () => {
+  it("sends parentId as a number, with mentions resolved", async () => {
+    client.addComment = vi.fn()
+    client.searchUsers.mockResolvedValue([
+      {
+        displayName: "Ada Lovelace",
+        accountId: "5b10ac8d82e05b22cc7d4ef5",
+        active: true,
+      },
+    ])
+
+    await parse([
+      "issue",
+      "comment",
+      "add",
+      "ACME-123",
+      "--reply-to",
+      "3117635",
+      "Thanks @[Ada Lovelace]",
+    ])
+
+    const [key, body, options] = client.addComment.mock.calls[0] as [
+      string,
+      unknown,
+      unknown,
+    ]
+    expect(key).toBe("ACME-123")
+    expect(options).toEqual({ parentId: 3117635 })
+    expect(JSON.stringify(body)).toContain('"type":"mention"')
+    expect(String(stderrWrite.mock.calls.at(-1)?.[0])).toBe(
+      "replied to comment 3117635 on ACME-123\n",
+    )
+  })
+
+  it("sends no parent on a plain comment", async () => {
+    client.addComment = vi.fn()
+
+    await parse(["issue", "comment", "add", "ACME-123", "plain"])
+
+    expect(client.addComment.mock.calls[0]).toHaveLength(2)
+  })
+
+  it.each(["abc", "12a", "1e3", "-5", "0x10", ""])(
+    "refuses a non-numeric id %j before sending anything",
+    async (id) => {
+      client.addComment = vi.fn()
+
+      await expect(
+        parse([
+          "issue",
+          "comment",
+          "add",
+          "ACME-123",
+          "--reply-to",
+          id,
+          "hi @[Ada Lovelace]",
+        ]),
+      ).rejects.toMatchObject({
+        name: "ExitError",
+        code: 1,
+        message: expect.stringMatching(/--reply-to needs a numeric comment id/),
+      })
+      expect(client.addComment).not.toHaveBeenCalled()
+      expect(client.searchUsers).not.toHaveBeenCalled()
+    },
+  )
+
+  it("shows Jira's own error when the reply is rejected", async () => {
+    client.addComment = vi
+      .fn()
+      .mockRejectedValue(
+        jiraApiError(
+          400,
+          "POST",
+          "https://example.atlassian.net/rest/api/3/issue/ACME-123/comment",
+          JSON.stringify({
+            errorMessages: ["The parent comment is not on this issue."],
+          }),
+        ),
+      )
+
+    await expect(
+      parse(["issue", "comment", "add", "ACME-123", "--reply-to", "42", "hi"]),
+    ).rejects.toMatchObject({
+      name: "ExitError",
+      code: 1,
+      message:
+        "could not reply to comment 42 on ACME-123: The parent comment is not on this issue.",
+    })
+  })
+})
+
+describe("issue comment list", () => {
+  const comment = (extra: Record<string, unknown>) => ({
+    id: "3117700",
+    author: { displayName: "Grace Hopper" },
+    created: "2026-12-09T10:00:00.000+0000",
+    body: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "over to " },
+            {
+              type: "mention",
+              attrs: { id: "5b10ac8d82e05b22cc7d4ef5", text: "@Ada Lovelace" },
+            },
+          ],
+        },
+      ],
+    },
+    ...extra,
+  })
+  const printed = () => stdoutWrite.mock.calls.map((c) => String(c[0])).join("")
+
+  it("shows the parent of a reply and mentions by display name", async () => {
+    client.getComments = vi.fn().mockResolvedValue({
+      comments: [comment({ parentId: 3117635 })],
+    })
+
+    await parse(["issue", "comment", "list", "ACME-123"])
+
+    expect(printed()).toContain("↳ reply to 3117635")
+    expect(printed()).toContain("over to @Ada Lovelace")
+    expect(printed()).not.toContain("@[5b10ac8d82e05b22cc7d4ef5]")
+  })
+
+  it("adds no reply line when Jira returns no parent", async () => {
+    client.getComments = vi.fn().mockResolvedValue({ comments: [comment({})] })
+
+    await parse(["issue", "comment", "list", "ACME-123"])
+
+    expect(printed()).not.toContain("reply to")
+  })
+
+  it("keeps --json untouched, parentId included", async () => {
+    client.getComments = vi.fn().mockResolvedValue({
+      comments: [comment({ parentId: 3117635 })],
+    })
+
+    await parse(["issue", "comment", "list", "ACME-123", "--json"])
+
+    expect(JSON.parse(printed())[0].parentId).toBe(3117635)
+  })
+})
+
 describe("issue edit --parent and --assignee", () => {
   it("sets the parent as { key }", async () => {
     await parse(["issue", "edit", "ABC-5", "--parent", "ABC-2"])

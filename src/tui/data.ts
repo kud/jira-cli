@@ -137,11 +137,8 @@ export const liveData = (
     ctx.client.transitionIssue(key, transitionId),
 
   comment: async (key, body) => {
-    const { markdownToAdf } = await import("@kud/jira")
-    await ctx.client.addComment(
-      key,
-      markdownToAdf(body, { baseUrl: ctx.config.baseUrl }),
-    )
+    const { toAdf } = await import("../commands/markdown.js")
+    await ctx.client.addComment(key, await toAdf(body, ctx))
   },
 
   assignToMe: async (key) => {
