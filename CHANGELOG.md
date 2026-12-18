@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ---
 
+## 0.18.0 — 2026-12-18
+
+### Highlights
+
+- **A mistyped or unknown option now prints the command's usage right after the error.** Pass `--plain` to `jira issue view` and you see the valid options, such as `--comments`, instead of a bare error. ([4d154c8](https://github.com/kud/jira-cli/commit/4d154c810fa83be38ae834456a2a2c5dc732e56a))
+
+---
+
 ## 0.17.0 — 2026-12-09
 
 ### Highlights
