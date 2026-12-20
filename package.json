@@ -37,7 +37,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@kud/ink-ui": "0.47.0",
+    "@kud/ink-ui": "0.48.0",
     "@kud/jira": "0.8.1",
     "@kud/jira-ink": "0.17.1",
     "commander": "15.1.0",
@@ -47,10 +47,10 @@
   "devDependencies": {
     "@kud/cli-testing": "0.1.0",
     "@types/node": "26.6.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "ink-testing-library": "4.0.0",
     "tsup": "9.0.0",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }
