@@ -12,7 +12,6 @@ import {
   nextCursor,
   projectAri,
   registerAutomationCommands,
-  resolveRuleUuid,
   rulePayload,
   stableJson,
 } from "./automation.js"
@@ -469,20 +468,6 @@ describe("stableJson", () => {
   })
 })
 
-describe("resolveRuleUuid", () => {
-  it("passes a UUID through without a call", async () => {
-    const call = vi.fn()
-    expect(await resolveRuleUuid(call, UUID)).toBe(UUID)
-    expect(call).not.toHaveBeenCalled()
-  })
-
-  it("refuses something that is neither", async () => {
-    await expect(resolveRuleUuid(vi.fn(), "close-stale")).rejects.toThrow(
-      /neither a rule UUID nor a numeric rule ID/,
-    )
-  })
-})
-
 describe("over the wire", () => {
   it("list: POSTs the summary search, lower-case --state, and follows pages", async () => {
     const exchanges = wire(({ url, body }) => {
@@ -529,41 +514,20 @@ describe("over the wire", () => {
     expect(JSON.parse(stdout())).toEqual(RULE)
   })
 
-  it("get: resolves a numeric rule ID through the summaries, across pages", async () => {
-    const exchanges = wire(({ url, body }) => {
-      if (url === `${SITE}/rule/${UUID}`) return { json: RULE }
-      if (!url.endsWith("/rule/summary")) return { status: 404 }
-      return (body as { cursor?: string }).cursor
-        ? {
-            json: {
-              data: [{ id: 4242, uuid: UUID, name: "x", state: "ENABLED" }],
-              links: {},
-            },
-          }
-        : {
-            json: {
-              data: [{ id: 1, uuid: "other", name: "y", state: "ENABLED" }],
-              links: { next: "?cursor=p2" },
-            },
-          }
-    })
+  it.each(["get", "export"])(
+    "%s: refuses a numeric rule ID before any call",
+    async (command) => {
+      const exchanges = wire(() => ({ json: RULE }))
 
-    await parse(["get", "4242"])
+      const error = await parse([command, "4242"]).catch((e: unknown) => e)
 
-    expect(exchanges.map((e) => `${e.method} ${e.url}`)).toEqual([
-      "GET https://acme.atlassian.net/_edge/tenant_info",
-      `POST ${SITE}/rule/summary`,
-      `POST ${SITE}/rule/summary`,
-      `GET ${SITE}/rule/${UUID}`,
-    ])
-  })
-
-  it("get: says so when no rule has that numeric ID", async () => {
-    wire(() => ({ json: { data: [], links: {} } }))
-    await expect(parse(["get", "999"])).rejects.toThrow(
-      /no automation rule with ID 999/,
-    )
-  })
+      expect(isExitError(error) && error.code).toBe(1)
+      expect((error as Error).message).toMatch(
+        /takes the rule's UUID.*jira automation list/,
+      )
+      expect(exchanges).toEqual([])
+    },
+  )
 
   it("export: writes the same bytes for the same rule in any key order", async () => {
     const dir = mkdtempSync(join(tmpdir(), "jira-automation-export-"))
@@ -591,6 +555,22 @@ describe("over the wire", () => {
     expect(exchanges.at(-1)?.url).toBe(
       `${SITE}/rule/${UUID}?redactSensitiveFields=true`,
     )
+    expect(stdout()).toBe(stableJson(RULE))
+  })
+
+  it("export: -o creates missing parent folders", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jira-automation-export-"))
+    const file = join(dir, "rules", "nested", "close-stale.json")
+    wire(() => ({ json: RULE }))
+
+    await parse(["export", UUID, "-o", file])
+
+    expect(readFileSync(file, "utf8")).toBe(stableJson(RULE))
+  })
+
+  it("export: -o - means stdout", async () => {
+    wire(() => ({ json: RULE }))
+    await parse(["export", UUID, "-o", "-"])
     expect(stdout()).toBe(stableJson(RULE))
   })
 

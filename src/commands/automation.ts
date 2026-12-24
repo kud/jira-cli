@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
 import type { Command } from "commander"
 import { isJiraApiError, type JiraClient } from "@kud/jira"
 import { table } from "../output/format.js"
@@ -163,7 +164,6 @@ const automation = async (
 type RuleState = "ENABLED" | "DISABLED"
 
 type RuleSummary = {
-  id?: number | string
   uuid: string
   name: string
   state: RuleState | string
@@ -234,33 +234,17 @@ export const stableJson = (value: unknown): string => {
   return `${JSON.stringify(sort(value), null, 2)}\n`
 }
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 /**
- * The rule endpoints take a UUID. The numeric ID a person sees in the rule's
- * URL in the web UI is matched against the summaries' `id`, page by page,
- * which costs a full scan in the worst case but needs no endpoint beyond the
- * search already used by `list`.
+ * The rule endpoints take a UUID, and nothing here is known to turn a numeric
+ * rule ID into one, so point at `list` instead of guessing at a lookup.
  */
-export const resolveRuleUuid = async (
-  call: Automation["call"],
-  ref: string,
-): Promise<string> => {
-  if (UUID_PATTERN.test(ref)) return ref
-  if (!/^\d+$/.test(ref))
-    throw exitError(1, `'${ref}' is neither a rule UUID nor a numeric rule ID`)
-  let cursor: string | undefined
-  do {
-    const page = await call<RuleSummaryPage>("/rule/summary", {
-      method: "POST",
-      body: JSON.stringify({ limit: 100, ...(cursor ? { cursor } : {}) }),
-    })
-    const match = (page?.data ?? []).find((r) => String(r.id) === ref)
-    if (match) return match.uuid
-    cursor = nextCursor(page?.links?.next)
-  } while (cursor)
-  throw exitError(1, `no automation rule with ID ${ref}`)
+const requireRuleUuid = (ref: string): string => {
+  if (/^\d+$/.test(ref))
+    throw exitError(
+      1,
+      `'${ref}' is a numeric rule ID; the Automation API takes the rule's UUID — find it with: jira automation list`,
+    )
+  return ref
 }
 
 type HostOption = { host?: string }
@@ -392,8 +376,8 @@ Examples:
     ref: string,
     options: HostOption & { redact?: boolean },
   ): Promise<unknown> => {
+    const uuid = requireRuleUuid(ref)
     const { call } = await automation(options.host)
-    const uuid = await resolveRuleUuid(call, ref)
     const query = options.redact ? "?redactSensitiveFields=true" : ""
     return call(`/rule/${encodeURIComponent(uuid)}${query}`)
   }
@@ -401,10 +385,8 @@ Examples:
   hostOption(
     redactOption(
       automationCommand
-        .command("get <rule>")
-        .description(
-          "print a rule's full configuration as JSON (rule UUID or numeric ID)",
-        )
+        .command("get <uuid>")
+        .description("print a rule's full configuration as JSON")
         .option("--json", "emit JSON (the only output; kept for symmetry)"),
     ),
   ).action(async (ref: string, options: HostOption & { redact?: boolean }) => {
@@ -414,11 +396,14 @@ Examples:
   hostOption(
     redactOption(
       automationCommand
-        .command("export <rule>")
+        .command("export <uuid>")
         .description(
-          "write a rule as stable JSON with sorted keys, fit for git (rule UUID or numeric ID)",
+          "write a rule as stable JSON with sorted keys, fit for git",
         )
-        .option("-o, --output <file>", "write to this file instead of stdout"),
+        .option(
+          "-o, --output <path>",
+          "destination path, or '-' for stdout (the default)",
+        ),
     ),
   ).action(
     async (
@@ -426,10 +411,11 @@ Examples:
       options: HostOption & { redact?: boolean; output?: string },
     ) => {
       const text = stableJson(await fetchRule(ref, options))
-      if (!options.output) {
+      if (!options.output || options.output === "-") {
         process.stdout.write(text)
         return
       }
+      mkdirSync(dirname(options.output), { recursive: true })
       writeFileSync(options.output, text)
       process.stderr.write(`exported ${ref} to ${options.output}\n`)
     },
