@@ -30,6 +30,7 @@ const program = new Command()
 program
   .name("jira")
   .description("Jira on the command line")
+  .showHelpAfterError()
   .version(
     (createRequire(import.meta.url)("../package.json") as { version: string })
       .version,
