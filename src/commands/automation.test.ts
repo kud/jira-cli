@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Command } from "commander"
-import { jiraApiError, type JiraClient } from "@kud/jira"
+import { createJiraClient, jiraApiError, type JiraClient } from "@kud/jira"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { palette } from "../output/format.js"
 import {
@@ -13,6 +13,7 @@ import {
   projectAri,
   registerAutomationCommands,
   rulePayload,
+  stableJson,
 } from "./automation.js"
 import { isExitError } from "./context.js"
 
@@ -373,5 +374,213 @@ describe("jira automation enable and disable", () => {
     )!
     expect((call[1] as RequestInit).method).toBe("PUT")
     expect(bodyOf(call)).toEqual({ value })
+  })
+})
+
+/**
+ * These drive the real client with a fake fetch, so method, URL, query,
+ * headers and status handling are the ones that would go over the wire.
+ */
+type Exchange = { method: string; url: string; body: unknown }
+
+const wire = (
+  respond: (exchange: Exchange) => { status?: number; json?: unknown },
+) => {
+  const exchanges: Exchange[] = []
+  const fetch = vi.fn(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const exchange = {
+        method: init?.method ?? "GET",
+        url: String(input),
+        body: init?.body ? JSON.parse(init.body as string) : undefined,
+      }
+      exchanges.push(exchange)
+      if (exchange.url.endsWith("/_edge/tenant_info"))
+        return new Response(JSON.stringify({ cloudId: CLOUD_ID }))
+      if (exchange.url.includes("/rest/api/3/mypermissions"))
+        return new Response(
+          JSON.stringify({
+            permissions: {
+              ADMINISTER: { havePermission: false },
+              ADMINISTER_PROJECTS: { havePermission: false },
+            },
+          }),
+        )
+      const { status = 200, json } = respond(exchange)
+      return new Response(json === undefined ? "" : JSON.stringify(json), {
+        status,
+      })
+    },
+  )
+  client = createJiraClient({
+    baseUrl: "https://acme.atlassian.net",
+    email: "user@example.com",
+    token: "unused",
+    fetch: fetch as unknown as typeof globalThis.fetch,
+  }) as unknown as typeof client
+  return exchanges
+}
+
+const RULE = {
+  rule: {
+    uuid: UUID,
+    name: "Close stale ACME issues",
+    state: "ENABLED",
+    trigger: {
+      type: "jira.issue.event.trigger:created",
+      value: { b: 2, a: 1 },
+    },
+    components: [
+      { type: "jira.issue.transition", value: { z: true, m: [3, 1, 2] } },
+      { type: "jira.issue.comment", value: { body: "stale" } },
+    ],
+  },
+  connections: [],
+}
+
+/** The same rule with every object's keys in another order. */
+const RULE_SHUFFLED = {
+  connections: [],
+  rule: {
+    components: [
+      { value: { m: [3, 1, 2], z: true }, type: "jira.issue.transition" },
+      { value: { body: "stale" }, type: "jira.issue.comment" },
+    ],
+    trigger: {
+      value: { a: 1, b: 2 },
+      type: "jira.issue.event.trigger:created",
+    },
+    state: "ENABLED",
+    name: "Close stale ACME issues",
+    uuid: UUID,
+  },
+}
+
+describe("stableJson", () => {
+  it("sorts keys at every depth and keeps array order", () => {
+    expect(stableJson({ b: { y: 1, x: [2, 1] }, a: null })).toBe(
+      '{\n  "a": null,\n  "b": {\n    "x": [\n      2,\n      1\n    ],\n    "y": 1\n  }\n}\n',
+    )
+  })
+
+  it("is the same text whatever order the keys came in", () => {
+    expect(stableJson(RULE_SHUFFLED)).toBe(stableJson(RULE))
+  })
+})
+
+describe("over the wire", () => {
+  it("list: POSTs the summary search, lower-case --state, and follows pages", async () => {
+    const exchanges = wire(({ url, body }) => {
+      if (!url.endsWith("/rule/summary")) return { status: 404 }
+      return (body as { cursor?: string }).cursor
+        ? {
+            json: {
+              data: [{ uuid: "b", name: "two", state: "DISABLED" }],
+              links: {},
+            },
+          }
+        : {
+            json: {
+              data: [{ uuid: "a", name: "one", state: "DISABLED" }],
+              links: { next: "?cursor=page2" },
+            },
+          }
+    })
+
+    await parse(["list", "--state", "disabled", "--json"])
+
+    const searches = exchanges.filter((e) => e.url === `${SITE}/rule/summary`)
+    expect(searches.map((e) => [e.method, e.body])).toEqual([
+      ["POST", { limit: 100, state: "DISABLED" }],
+      ["POST", { limit: 99, state: "DISABLED", cursor: "page2" }],
+    ])
+    expect(JSON.parse(stdout())).toEqual([
+      { uuid: "a", name: "one", state: "DISABLED" },
+      { uuid: "b", name: "two", state: "DISABLED" },
+    ])
+  })
+
+  it("get: GETs the rule by UUID and prints it with --json", async () => {
+    const exchanges = wire(({ url }) =>
+      url === `${SITE}/rule/${UUID}` ? { json: RULE } : { status: 404 },
+    )
+
+    await parse(["get", UUID, "--json"])
+
+    expect(exchanges.at(-1)).toMatchObject({
+      method: "GET",
+      url: `${SITE}/rule/${UUID}`,
+    })
+    expect(JSON.parse(stdout())).toEqual(RULE)
+  })
+
+  it.each(["get", "export"])(
+    "%s: refuses a numeric rule ID before any call",
+    async (command) => {
+      const exchanges = wire(() => ({ json: RULE }))
+
+      const error = await parse([command, "4242"]).catch((e: unknown) => e)
+
+      expect(isExitError(error) && error.code).toBe(1)
+      expect((error as Error).message).toMatch(
+        /takes the rule's UUID.*jira automation list/,
+      )
+      expect(exchanges).toEqual([])
+    },
+  )
+
+  it("export: writes the same bytes for the same rule in any key order", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jira-automation-export-"))
+    let body: unknown = RULE
+    wire(({ url }) =>
+      url.startsWith(`${SITE}/rule/${UUID}`) ? { json: body } : { status: 404 },
+    )
+
+    await parse(["export", UUID, "-o", join(dir, "a.json")])
+    body = RULE_SHUFFLED
+    await parse(["export", UUID, "-o", join(dir, "b.json")])
+
+    const a = readFileSync(join(dir, "a.json"), "utf8")
+    expect(readFileSync(join(dir, "b.json"), "utf8")).toBe(a)
+    expect(a).toBe(stableJson(RULE))
+    expect(a.indexOf('"connections"')).toBeLessThan(a.indexOf('"rule"'))
+    expect(stdout()).toBe("")
+  })
+
+  it("export: prints to stdout without -o and passes --redact through", async () => {
+    const exchanges = wire(() => ({ json: RULE }))
+
+    await parse(["export", UUID, "--redact"])
+
+    expect(exchanges.at(-1)?.url).toBe(
+      `${SITE}/rule/${UUID}?redactSensitiveFields=true`,
+    )
+    expect(stdout()).toBe(stableJson(RULE))
+  })
+
+  it("export: -o creates missing parent folders", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jira-automation-export-"))
+    const file = join(dir, "rules", "nested", "close-stale.json")
+    wire(() => ({ json: RULE }))
+
+    await parse(["export", UUID, "-o", file])
+
+    expect(readFileSync(file, "utf8")).toBe(stableJson(RULE))
+  })
+
+  it("export: -o - means stdout", async () => {
+    wire(() => ({ json: RULE }))
+    await parse(["export", UUID, "-o", "-"])
+    expect(stdout()).toBe(stableJson(RULE))
+  })
+
+  it("export: a 403 names the missing permission, exit 4", async () => {
+    wire(() => ({ status: 403 }))
+
+    const error = await parse(["export", UUID]).catch((e: unknown) => e)
+
+    expect(isExitError(error) && error.code).toBe(4)
+    expect((error as Error).message).toMatch(/Administer Jira/)
+    expect((error as Error).message).toMatch(/project admin is not enough/)
   })
 })

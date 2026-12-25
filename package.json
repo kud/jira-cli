@@ -1,6 +1,6 @@
 {
   "name": "@kud/jira-cli",
-  "version": "0.15.0",
+  "version": "0.18.0",
   "type": "module",
   "description": "Jira on the command line — read issues, comments and attachments as plain text",
   "keywords": [
@@ -37,21 +37,21 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@kud/ink-ui": "0.44.1",
-    "@kud/jira": "0.7.0",
+    "@kud/ink-ui": "0.48.0",
+    "@kud/jira": "0.8.1",
     "@kud/jira-ink": "0.17.1",
-    "commander": "14.0.1",
+    "commander": "15.1.0",
     "ink": "8.0.0",
     "react": "19.3.1"
   },
   "devDependencies": {
     "@kud/cli-testing": "0.1.0",
-    "@types/node": "24.10.1",
-    "@types/react": "19.3.0",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
     "ink-testing-library": "4.0.0",
-    "tsup": "8.5.0",
-    "tsx": "4.20.6",
-    "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "tsup": "9.0.0",
+    "tsx": "4.23.16",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

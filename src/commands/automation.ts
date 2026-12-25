@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
 import type { Command } from "commander"
 import { isJiraApiError, type JiraClient } from "@kud/jira"
 import { table } from "../output/format.js"
@@ -214,6 +215,38 @@ const readRuleFile = (file: string): object => {
 
 const STATES = new Set(["ENABLED", "DISABLED"])
 
+/**
+ * Keys sorted at every depth, two-space indent, trailing newline: the same
+ * rule exported twice is byte-identical, so a diff in git is a change to the
+ * rule and never an artefact of the order Jira happened to serialise it in.
+ * Array order is kept, because in a rule it is meaning (the component chain).
+ */
+export const stableJson = (value: unknown): string => {
+  const sort = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sort)
+    if (v === null || typeof v !== "object") return v
+    return Object.fromEntries(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, sort((v as Record<string, unknown>)[k])]),
+    )
+  }
+  return `${JSON.stringify(sort(value), null, 2)}\n`
+}
+
+/**
+ * The rule endpoints take a UUID, and nothing here is known to turn a numeric
+ * rule ID into one, so point at `list` instead of guessing at a lookup.
+ */
+const requireRuleUuid = (ref: string): string => {
+  if (/^\d+$/.test(ref))
+    throw exitError(
+      1,
+      `'${ref}' is a numeric rule ID; the Automation API takes the rule's UUID — find it with: jira automation list`,
+    )
+  return ref
+}
+
 type HostOption = { host?: string }
 
 const hostOption = (command: Command): Command =>
@@ -242,7 +275,7 @@ const setState = (
 export const registerAutomationCommands = (program: Command): void => {
   const automationCommand = program
     .command("automation")
-    .description("list, read, create and switch Jira Automation rules")
+    .description("list, read, export, create and switch Jira Automation rules")
     .addHelpText(
       "after",
       `
@@ -252,6 +285,7 @@ ATLASSIAN_API_TOKEN (a classic API token). Project admin is not enough.
 Examples:
   jira automation list --project SHOP
   jira automation get 0192e5ac-0e25-71de-ba7b-d972e6a2049a > rule.json
+  jira automation export 0192e5ac-0e25-71de-ba7b-d972e6a2049a -o rules/close-stale.json
   jira automation update 0192e5ac-0e25-71de-ba7b-d972e6a2049a --file rule.json
   jira automation disable 0192e5ac-0e25-71de-ba7b-d972e6a2049a
 `,
@@ -262,7 +296,7 @@ Examples:
       .command("list")
       .description("list rules, optionally only those scoped to a project")
       .option("-p, --project <key>", "only rules scoped to this project")
-      .option("--state <state>", "ENABLED or DISABLED")
+      .option("--state <state>", "ENABLED or DISABLED (any case)")
       .option("-n, --limit <n>", "maximum rules to return", "100")
       .option("--json", "emit JSON"),
   ).action(
@@ -332,19 +366,60 @@ Examples:
     },
   )
 
-  hostOption(
-    automationCommand
-      .command("get <uuid>")
-      .description("print a rule's full configuration as JSON")
-      .option(
-        "--redact",
-        "redact sensitive fields such as secrets in web requests",
-      ),
-  ).action(async (uuid: string, options: HostOption & { redact?: boolean }) => {
+  const redactOption = (command: Command): Command =>
+    command.option(
+      "--redact",
+      "redact sensitive fields such as secrets in web requests",
+    )
+
+  const fetchRule = async (
+    ref: string,
+    options: HostOption & { redact?: boolean },
+  ): Promise<unknown> => {
+    const uuid = requireRuleUuid(ref)
     const { call } = await automation(options.host)
     const query = options.redact ? "?redactSensitiveFields=true" : ""
-    printJson(await call(`/rule/${encodeURIComponent(uuid)}${query}`))
+    return call(`/rule/${encodeURIComponent(uuid)}${query}`)
+  }
+
+  hostOption(
+    redactOption(
+      automationCommand
+        .command("get <uuid>")
+        .description("print a rule's full configuration as JSON")
+        .option("--json", "emit JSON (the only output; kept for symmetry)"),
+    ),
+  ).action(async (ref: string, options: HostOption & { redact?: boolean }) => {
+    printJson(await fetchRule(ref, options))
   })
+
+  hostOption(
+    redactOption(
+      automationCommand
+        .command("export <uuid>")
+        .description(
+          "write a rule as stable JSON with sorted keys, fit for git",
+        )
+        .option(
+          "-o, --output <path>",
+          "destination path, or '-' for stdout (the default)",
+        ),
+    ),
+  ).action(
+    async (
+      ref: string,
+      options: HostOption & { redact?: boolean; output?: string },
+    ) => {
+      const text = stableJson(await fetchRule(ref, options))
+      if (!options.output || options.output === "-") {
+        process.stdout.write(text)
+        return
+      }
+      mkdirSync(dirname(options.output), { recursive: true })
+      writeFileSync(options.output, text)
+      process.stderr.write(`exported ${ref} to ${options.output}\n`)
+    },
+  )
 
   hostOption(
     automationCommand
