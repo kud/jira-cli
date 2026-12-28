@@ -4,6 +4,63 @@ All notable changes to this project are documented here.
 
 ---
 
+## 0.18.0 — 2026-12-18
+
+### Highlights
+
+- **A mistyped or unknown option now prints the command's usage right after the error.** Pass `--plain` to `jira issue view` and you see the valid options, such as `--comments`, instead of a bare error. ([4d154c8](https://github.com/kud/jira-cli/commit/4d154c810fa83be38ae834456a2a2c5dc732e56a))
+
+---
+
+## 0.17.0 — 2026-12-09
+
+### Highlights
+
+- **Reply to a comment in its thread with `jira issue comment add ACME-123 --reply-to <commentId>`.** Mentions work in replies, and a non-numeric id is rejected before anything is sent. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+- **Threaded replies rely on an undocumented Jira field (`parentId`)** that works on the site we tried but is not a stable contract. If Jira rejects a reply, you see its own error. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+- **`comment list` and `issue view --comments` show `↳ reply to <id>`** when Jira reports a parent; the field is undocumented, so it may be missing. The TUI has no reply action yet. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+
+### Fixes
+
+- **`issue view` and `comment list` print mentions as `@Ada Lovelace` again, not `@[accountId]`.** `--json` output is unchanged. ([15bf0c7](https://github.com/kud/jira-cli/commit/15bf0c76831cce8e42a64199ad28b91e4d0a1e05))
+
+---
+
+## 0.16.2 — 2026-12-09
+
+### Highlights
+
+- **Write `@[Ada Lovelace]` or `@[ada@example.com]` in any Markdown text and Jira notifies that person.** It works in issue bodies, descriptions, comments, worklog notes and the TUI comment box. ([2e8ac17](https://github.com/kud/jira-cli/commit/2e8ac176945d65f1115385c0c8df79fbec219c81))
+- **An ambiguous or unknown mention stops the command before anything is sent**, listing the candidates with their `@[accountId]`. Bare `@word`, emails, `@scope/package` names and code stay plain text. ([2e8ac17](https://github.com/kud/jira-cli/commit/2e8ac176945d65f1115385c0c8df79fbec219c81))
+- **`comment list` and `issue view` now print mentions as `@[accountId]`**, so a comment you copy back into a new write keeps its mentions. `--help` and a new README "Writing Markdown" section cover the syntax. ([2e8ac17](https://github.com/kud/jira-cli/commit/2e8ac176945d65f1115385c0c8df79fbec219c81))
+
+---
+
+## 0.16.1 — 2026-12-09
+
+### Fixes
+
+- **Markdown tables now arrive in Jira as real tables, not literal pipes.** The header row, bold, code and links inside cells are kept, and it applies to issue bodies, comments, worklogs and the TUI comment box. ([bc99cb5](https://github.com/kud/jira-cli/commit/bc99cb5153549ab672b0914f587b1f12bc99821a))
+
+---
+
+## 0.16.0 — 2026-11-30
+
+### Highlights
+
+- **Send large request bodies to `jira api` from a file or stdin.** The new `--input <file>` option (use `-` for stdin) covers bodies too big for `-d`, validates the JSON before sending, and cannot be combined with `--data`. ([06d1cdd](https://github.com/kud/jira-cli/commit/06d1cdd470d517e2779b25479f603667d47b0732))
+- **The interactive TUI now runs React in production mode**, which makes it start and redraw faster. ([85f2a44](https://github.com/kud/jira-cli/commit/85f2a4411eafdd043511e21cd16a240b3b414569))
+- **The TUI moves to Ink 8, so Node 22 or later is now required.** Tab counts and epic groups also look slightly different. ([cf4359a](https://github.com/kud/jira-cli/commit/cf4359acab84354105e4d4b53cb8c5eee00b1124))
+
+<details>
+<summary>Internal (5 commits)</summary>
+
+- Enabled weekly grouped Dependabot updates and merged the first rounds: commander 15, TypeScript 7, tsup 9, vitest 5, the checkout and setup-node actions, and assorted type and tooling packages.
+
+</details>
+
+---
+
 ## 0.15.0 — 2026-11-23
 
 ### Highlights

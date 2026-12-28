@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process"
 import type { Command } from "commander"
-import { adfToMarkdown, flattenIssueLinks, locateAttachments, type JiraIssue } from "@kud/jira"
+import {
+  adfToMarkdown,
+  flattenIssueLinks,
+  locateAttachments,
+  type JiraIssue,
+} from "@kud/jira"
 import { table, truncate, type Column } from "../output/format.js"
+import { replyLine } from "./markdown.js"
 import {
   context,
   exitError,
@@ -11,6 +17,7 @@ import {
 } from "./context.js"
 import { registerBulkCommands } from "./bulk.js"
 import { collect, resolveFields } from "./fields.js"
+import { andJql, boardScope, splitOrderBy } from "./filter.js"
 import {
   applyTransition,
   registerIssueWriteCommands,
@@ -20,7 +27,40 @@ import {
 
 import { buildJql, jqlEscape, type ListOptions as JqlOptions } from "@kud/jira"
 
-type ListOptions = JqlOptions & { limit: string; json?: boolean }
+type ListOptions = JqlOptions & {
+  limit: string
+  json?: boolean
+  board?: string
+  quickfilter?: string
+}
+
+const hasOwnFilters = (o: ListOptions): boolean =>
+  !!(o.mine || o.assignee || o.project || o.status || o.label || o.sprint)
+
+/**
+ * With --board the board's own filter is the scope, so neither the default
+ * project nor buildJql's "assigned to you" fallback applies. Other flags
+ * narrow it; their generated ORDER BY is dropped so the board's order stands,
+ * while an explicit --jql keeps its own.
+ */
+const listJql = async (ctx: Context, options: ListOptions): Promise<string> => {
+  if (!options.board) {
+    if (options.quickfilter)
+      throw exitError(1, "--quickfilter needs --board <id>")
+    return buildJql(options, ctx.config.defaultProject)
+  }
+  const scope = await boardScope(
+    ctx.client.request,
+    options.board,
+    options.quickfilter,
+  )
+  const narrowed = options.jql
+    ? options.jql
+    : hasOwnFilters(options)
+      ? splitOrderBy(buildJql(options, undefined)).where
+      : ""
+  return andJql([...scope, narrowed])
+}
 
 const issueColumns = (ctx: Context): Column<JiraIssue>[] => [
   { header: "KEY", value: (i) => i.key },
@@ -48,12 +88,14 @@ export const registerIssueCommands = (program: Command): void => {
     .option("-p, --project <key>", "project key")
     .option("--sprint <name>", "sprint name, or 'current' for open sprints")
     .option("-l, --label <label>", "label")
-    .option("-q, --jql <jql>", "raw JQL, replacing all other filters")
+    .option("-q, --jql <jql>", "raw JQL, replacing all other filters (narrows --board)")
+    .option("--board <id>", "issues in this board's filter")
+    .option("--quickfilter <name>", "narrow --board by one of its quick filters")
     .option("-n, --limit <n>", "maximum issues to return", "50")
     .option("--json", "emit JSON")
     .action(async (options: ListOptions) => {
       const ctx = context()
-      const jql = buildJql(options, ctx.config.defaultProject)
+      const jql = await listJql(ctx, options)
       const limit = Number(options.limit)
       const issues = await ctx.client.searchIssues(jql, { limit })
 
@@ -117,7 +159,8 @@ export const registerIssueCommands = (program: Command): void => {
                 ),
               )
             : { ...found.fields }
-          if (show("issuelinks")) chosen["issuelinks"] = flattenIssueLinks(found)
+          if (show("issuelinks"))
+            chosen["issuelinks"] = flattenIssueLinks(found)
           if (show("subtasks"))
             chosen["subtasks"] = found.fields.subtasks?.map((s) => ({
               key: s.key,
@@ -203,17 +246,26 @@ export const registerIssueCommands = (program: Command): void => {
           )
         }
 
-        const description = adfToMarkdown(f.description, filenameOf)
+        // Read by a person: mentions show the stored @Display Name, not the
+        // @[accountId] round-trip form.
+        const description = adfToMarkdown(f.description, filenameOf, {
+          mentions: "text",
+        })
         if (show("description") && description)
           lines.push("", dim("─── description ───"), "", description)
 
-        if (options.comments && show("comment") && f.comment?.comments?.length) {
+        if (
+          options.comments &&
+          show("comment") &&
+          f.comment?.comments?.length
+        ) {
           lines.push("", dim("─── comments ───"))
           for (const c of f.comment.comments) {
             lines.push(
               "",
               `${bold(c.author?.displayName ?? "unknown")} ${dim(c.created?.slice(0, 10) ?? "")}`,
-              adfToMarkdown(c.body, filenameOf),
+              ...replyLine(c, dim),
+              adfToMarkdown(c.body, filenameOf, { mentions: "text" }),
             )
           }
         }
@@ -254,7 +306,10 @@ export const registerIssueCommands = (program: Command): void => {
           process.stdout.write(
             `${table(transitions, [
               { header: "ID", value: (t) => t.id },
-              { header: "NAME → TO", value: (t) => `${t.name} → ${t.to?.name ?? "—"}` },
+              {
+                header: "NAME → TO",
+                value: (t) => `${t.name} → ${t.to?.name ?? "—"}`,
+              },
             ])}\n`,
           )
           process.stderr.write(TRANSITION_HINT + "\n")

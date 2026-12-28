@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Command } from "commander"
 import { configPath, readFileConfig, type JiraField } from "@kud/jira"
@@ -87,22 +87,48 @@ export const registerFieldsCommand = (program: Command): void => {
 
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"])
 
+/** A request body from a file or stdin, checked as JSON before it is sent. */
+const readInput = (source: string): string => {
+  let text: string
+  try {
+    text = readFileSync(source === "-" ? 0 : source, "utf8")
+  } catch (error) {
+    throw exitError(2, `cannot read --input: ${(error as Error).message}`)
+  }
+  try {
+    JSON.parse(text)
+  } catch {
+    throw exitError(2, "--input is not valid JSON")
+  }
+  return text
+}
+
 export const registerApiCommand = (program: Command): void => {
   program
     .command("api <path>")
     .description("call any Jira REST endpoint directly")
     .option("-X, --method <method>", "HTTP method", "GET")
     .option("-d, --data <json>", "request body as JSON")
+    .option(
+      "--input <file>",
+      "request body as JSON from a file; '-' reads stdin",
+    )
     .action(
-      async (path: string, options: { method: string; data?: string }) => {
+      async (
+        path: string,
+        options: { method: string; data?: string; input?: string },
+      ) => {
         const ctx = context()
         const method = options.method.toUpperCase()
         if (!METHODS.has(method))
           throw exitError(2, `unsupported method '${options.method}'`)
+        if (options.data && options.input)
+          throw exitError(2, "--data and --input are mutually exclusive")
 
+        const body = options.input ? readInput(options.input) : options.data
         const result = await ctx.client.request<unknown>(path, {
           method,
-          ...(options.data ? { body: options.data } : {}),
+          ...(body ? { body } : {}),
         })
         // An empty 2xx body — a 204, or a 201 with no content — resolves to
         // undefined; `null` would claim data that is not there.

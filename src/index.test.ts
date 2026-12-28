@@ -104,4 +104,13 @@ describe("bare invocation, run for real", () => {
     expect(run.status).not.toBe(0)
     expect(run.stderr).toMatch(/unknown command 'frobnicate'/)
   })
+
+  it("lists the valid options after an unknown flag on a subcommand", () => {
+    const run = jira(["issue", "view", "ACME-1", "--plain"])
+
+    expect(run.status).not.toBe(0)
+    expect(run.stderr).toMatch(/unknown option '--plain'/)
+    expect(run.stderr).toContain("Usage: jira issue view")
+    expect(run.stderr).toContain("--comments")
+  })
 })

@@ -13,6 +13,10 @@ import {
   registerEpicCommands,
   registerSprintCommands,
 } from "./commands/agile.js"
+import {
+  registerBoardFilterCommand,
+  registerFilterCommands,
+} from "./commands/filter.js"
 import { registerIssueCommands } from "./commands/issue.js"
 import { registerCountCommand, registerMetaCommands } from "./commands/meta.js"
 import { registerUserCommands } from "./commands/people.js"
@@ -31,6 +35,7 @@ const program = new Command()
 program
   .name("jira")
   .description("Jira on the command line")
+  .showHelpAfterError()
   .version(
     (createRequire(import.meta.url)("../package.json") as { version: string })
       .version,
@@ -52,6 +57,8 @@ Examples:
   jira attachment list ABC-123
   jira attachment read ABC-123 error.log | grep -i timeout
   jira search 'project = ABC AND created >= -7d' --json | jq '.[].key'
+  jira issue list --board 42 --quickfilter 'Only bugs'
+  jira filter share 10200 --project ABC
   jira automation list --project ABC
   jira workflow for Bug --project ABC
   jira whoami --permissions --project ABC
@@ -66,6 +73,10 @@ registerInitCommand(program)
 registerProjectCommands(program)
 registerVersionCommands(program)
 registerBoardCommands(program)
+registerBoardFilterCommand(
+  program.commands.find((c) => c.name() === "board") as Command,
+)
+registerFilterCommands(program)
 registerSprintCommands(program)
 registerBacklogCommand(program)
 registerEpicCommands(program)
@@ -181,5 +192,8 @@ const main = async (): Promise<void> => {
 // also running the CLI against the test runner's own argv.
 const entry = process.argv[1]
 if (entry && fileURLToPath(import.meta.url) === realpathSync(entry)) {
+  // React and Ink are only imported lazily from `main`, after this line, so
+  // the shipped CLI runs React's production build. An explicit NODE_ENV wins.
+  process.env.NODE_ENV ??= "production"
   main().catch(fail)
 }
