@@ -1,0 +1,6 @@
+#!/bin/sh
+# freeze 0.2.2 has no case for "default background" (SGR 49), so a background
+# bleeds past its text and squares off the type pills. Rewrite it as a full
+# reset followed by the same foreground, then hand over to the real freeze.
+esc=$(printf '\033')
+sed "s/$esc\[\(38;2;[0-9]*;[0-9]*;[0-9]*\);49\([;m]\)/$esc[0;\1\2/g" | "$FREEZE" "$@"

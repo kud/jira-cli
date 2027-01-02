@@ -52,6 +52,8 @@ $ jira attachment read ACME-1234 error.log | grep -i timeout
 
 Run `jira` with no arguments in a terminal for the interactive board.
 
+![The jira interactive board in a terminal: tabs for To do, In progress and Done, and under In progress the invented SHOP issues grouped by epic, each with a priority mark, type label, summary and age, above the key hints](assets/interactive/issues.png)
+
 ## Development
 
 ```sh
